@@ -2,6 +2,7 @@ import * as T from 'three';
 import { createPitEquipment } from './pitEquipment.js';
 import { installCarFinish } from './carFinish.js';
 import { fitBannerProportions } from './bannerProportions.js';
+import { batchStatic } from './batchStatic.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -77,10 +78,11 @@ export function buildPitScene(onProgress) {
   box(150, .02, .14, mat('#d5d6cc'), scene, 0, .003, 5.8);
   box(150, .021, 1.3, mat('#8d3136'), scene, 0, .003, 6.55);
   for (let i = -6; i <= 6; i++) {
-    const x = i * 9;
-    box(8.7, 4.8, .3, concrete, scene, x, 2.4, -7.5);
-    box(.28, 5, 7, concrete, scene, x - 4.4, 2.5, -4.2);
-    box(9, .3, 7, concrete, scene, x, 5, -4.2);
+    const x = i * 9, equipped = Math.abs(i) <= 3;
+    // Garages run ten metres deep; the back wall's inner face is z = -10.45.
+    box(9, 4.8, .3, concrete, scene, x, 2.4, -10.6);
+    box(.28, 5, 10, concrete, scene, x - 4.4, 2.5, -5.7);
+    box(9, .3, 10, concrete, scene, x, 5, -5.7);
     box(8.4, .8, .18, dark, scene, x, 4.15, -.7);
     if(i===0){
       const sign=label('64   /   CARBONSPLIT',7.8,.52);
@@ -88,14 +90,19 @@ export function buildPitScene(onProgress) {
     }else equipment.board(i);
     equipment.bay(i);
     box(7.8, .07, .25, white, scene, x, 3.65, -1);
-    box(7.5, .05, .2, white, scene, x, 4.6, -5);
-    const light = new T.PointLight('#b8d6ff', 35, 13, 2);
-    light.position.set(x, 3.2, -3);
-    scene.add(light);
-    lights.push(light);
-    for (let j = 0; j < 3; j++) {
-      box(1.6, 1.2, .75, dark, scene, x - 2.7 + j * 2.6, .6, -6.7);
-      box(1.5, .025, .8, metal, scene, x - 2.7 + j * 2.6, 1.22, -6.7);
+    // Every point light is paid for by every lit pixel, so only the equipped
+    // bays get one; the outer bays read through their emissive strips and fog.
+    if (equipped) {
+      const light = new T.PointLight('#b8d6ff', 35, 13, 2);
+      light.position.set(x, 3.2, -3);
+      scene.add(light);
+      lights.push(light);
+    } else {
+      box(7.5, .05, .2, white, scene, x, 4.6, -6.5);
+      for (let j = 0; j < 3; j++) {
+        box(1.6, 1.2, .75, dark, scene, x - 2.7 + j * 2.6, .6, -9.9);
+        box(1.5, .025, .8, metal, scene, x - 2.7 + j * 2.6, 1.22, -9.9);
+      }
     }
     // Telemetry monitors replace the former decorative amber wall panel.
     for (const z of [-.2, 2.8]) {
@@ -137,6 +144,11 @@ export function buildPitScene(onProgress) {
   parking.add(car);
   let finish;
 
+  // Fold the static pit into one draw call per look. The car loads later into
+  // `car`, which keeps its own meshes for the livery and lamp effects.
+  const batching = batchStatic(T, scene, { skip: [car], geometries });
+  if (import.meta.env.DEV) console.info(`[pit] ${batching.before} static meshes -> ${batching.after} draw calls`);
+
   let disposed = false;
   let carModel = null;
   const releaseModel = object => {
@@ -150,12 +162,14 @@ export function buildPitScene(onProgress) {
     geometries.forEach(g=>g.dispose());textures.forEach(t=>t.dispose());materials.forEach(m=>m.dispose());
   };
   const sourceMaterials=new Set(), sourceTextures=new Set();
-  const decoder = new DRACOLoader().setWorkerLimit(2);
+  // Fetch the decoder while the model downloads, not after it arrives.
+  const decoder = new DRACOLoader().setWorkerLimit(2).preload();
   const ready = new GLTFLoader().setDRACOLoader(decoder).loadAsync(
-    `${import.meta.env.BASE_URL}models/mustang-web-v2.glb`,
+    `${import.meta.env.BASE_URL}models/mustang-web-v3.glb`,
     e => {
       if (disposed || !onProgress) return;
-      const total = e.lengthComputable && e.total > 0 ? e.total : 3866172;
+      // GitHub Pages gzips the GLB, so the transferred total is often unknown.
+      const total = e.lengthComputable && e.total > 0 ? e.total : 972748;
       onProgress(Math.min(1, e.loaded / total));
     }
   ).then(async gltf => {
@@ -175,22 +189,16 @@ export function buildPitScene(onProgress) {
       o.castShadow=true;o.receiveShadow=true;
     });
     car.add(model);model.name='mustang-model';car.updateMatrixWorld(true);
-    const horseTexture=await new T.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/original-horse-neon.png`);
-    if(disposed){horseTexture.dispose();return;}
-    horseTexture.flipY=false;
-    horseTexture.wrapS=horseTexture.wrapT=T.RepeatWrapping;
-    // Banner: muzzle just behind #64, tail above the rear arch.
-    // Both original flank islands share the same longitudinal U direction.
-    horseTexture.repeat.x=.88;
-    horseTexture.offset.x=.12;
-    horseTexture.anisotropy=8;
-    finish=installCarFinish(T,car,model,horseTexture);
+    // The livery shader no longer samples the old UV-island horse (it draws the
+    // traced pony instead), so an empty placeholder saves a network round trip.
+    finish=installCarFinish(T,car,model,new T.Texture());
     fitBannerProportions(T,car,model,finish);
     car.rotation.z=.0056;car.rotation.x=.011;car.position.y=-.042;car.updateMatrixWorld(true);
   });
 
   function updateEffects(p, time, isDark, reducedMotion) {
     finish?.update(p, time, isDark, reducedMotion);
+    equipment.update(reducedMotion ? 0 : time);
   }
 
   if (typeof window !== 'undefined' && import.meta.env.DEV) {

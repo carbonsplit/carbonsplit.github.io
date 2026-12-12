@@ -1,6 +1,9 @@
+import { createGarageInterior } from './garageInterior.js';
+
 // Reference-inspired pit hardware. Shared geometry/materials keep repeated bays light.
 export function createPitEquipment(T, scene, resources) {
   const {materials,geometries,textures}=resources;
+  const interior=createGarageInterior(T,resources);
   const palettes={
     carbon:{number:'64',driver:'CARBONSPLIT',team:'carbon',base:'#101b28',accent:'#70d8ef',secondary:'#dce7ed'},
     redbull:{number:'1',driver:'Max Verstappen',team:'redbull',base:'#07142e',accent:'#ee2439',secondary:'#ffd52c'},
@@ -45,18 +48,6 @@ export function createPitEquipment(T, scene, resources) {
     box(g,.88,.08,.88,black,0,.04,0,'tyre-dolly');
     for(let j=0;j<4;j++){mesh(tyreGeometry,rubber,g,'slick-tyre',0,.24+j*.30,0);const face=mesh(sideGeom,sideMat,g,'tyre-sidewall',0,.39+j*.30,0);face.rotation.x=-Math.PI/2;face.rotation.z=j*.65;}
   }
-  function workstation(parent,x,z,id){const g=new T.Group();g.position.set(x,0,z);g.name=id;g.userData={pitKind:'workstation'};parent.add(g);
-    box(g,1.85,.065,.86,steel,0,1.23,0,'worktop');box(g,1.65,1.12,.7,black,0,.61,0,'drawer-cabinet');
-    for(let j=0;j<5;j++){box(g,1.57,.012,.012,alloy,0,.30+j*.18,.36,'drawer-seam');box(g,.27,.022,.03,steel,.4,.36+j*.18,.38,'drawer-handle');}
-    box(g,.38,.035,.22,alloy,0,1.28,-.12,'monitor-foot');box(g,.06,.28,.06,steel,0,1.42,-.16,'monitor-stand');box(g,1.46,.85,.085,black,0,1.93,-.18,'monitor-bezel');panel(screenTexture,1.37,.76,g,0,1.93,-.132,'telemetry-screen',.75);
-    box(g,.65,.035,.22,alloy,-.12,1.285,.21,'keyboard');for(let j=0;j<4;j++)box(g,.56,.006,.006,black,-.12,1.306,.14+j*.04,'keyboard-row');box(g,.08,.035,.12,black,.43,1.29,.23,'mouse');
-  }
-  function profileLight(parent,c){const g=new T.Group();g.name='suspended-profile-light';g.userData={pitKind:'profile-light'};g.position.set(0,3.48,-3.95);parent.add(g);
-    for(const z of [-2.15,2.15]){box(g,6.3,.13,.18,alloy,0,0,z,'light-housing');box(g,6.15,.03,.105,white,0,-.077,z,'light-diffuser');}
-    for(const x of [-3.1,3.1]){box(g,.18,.13,4.3,alloy,x,0,0,'light-housing');box(g,.105,.03,4.2,white,x,-.077,0,'light-diffuser');}
-    for(const x of [-2.7,2.7])for(const z of [-1.8,1.8])cyl(g,.014,1.35,steel,x,.73,z,'ceiling-suspension');
-    const accent=mat(c.accent,.4,.2,.8);box(parent,7.6,.035,.04,accent,0,2.82,-7.23,'garage-accent');
-  }
   function boom(parent,c,id){const g=new T.Group();g.name=`pit-boom-${id}`;g.userData={pitKind:'pit-boom'};parent.add(g);
     const shell=mat(c.base,.36,.55),accent=mat(c.accent,.4,.3,.9),cap=mat(c.secondary,.35,.3);
     box(g,.7,.09,.68,alloy,-3.6,.045,-1.18,'tower-foot');box(g,.20,3.45,.23,shell,-3.6,1.77,-1.18,'tower-mast');box(g,.07,2.9,.025,accent,-3.6,1.8,-1.05,'mast-stripe');
@@ -91,8 +82,7 @@ export function createPitEquipment(T, scene, resources) {
     });
   }
   function bay(i){if(Math.abs(i)>3)return;const c=teamFor(i),g=new T.Group();g.name=`equipped-bay-${i}`;g.position.x=i*9;scene.add(g);
-    profileLight(g,c);workstation(g,-1.7,-6.25,`workstation-${i}-a`);workstation(g,1.25,-6.25,`workstation-${i}-b`);
-    tyreStack(g,-3.35,-4.6,`tyres-${i}-a`);tyreStack(g,3.25,-5.45,`tyres-${i}-b`);
+    interior.build(g,c,i);tyreStack(g,3.5,-3.1,`tyres-${i}-b`);
     const service=new T.Group();g.add(service);if(i===0)service.rotation.y=-.1;boom(service,c,i);if(i===0)serviceGuns(service);
   }
   // Two timing banks under one shell, with six stools facing the circuit.
@@ -124,5 +114,5 @@ export function createPitEquipment(T, scene, resources) {
     }
     box(g,.47,.84,.69,trim,3.46,.65,.22);for(let j=0;j<6;j++)box(g,.35,.035,.016,black,3.46,.47+j*.079,-.133);
   }
-  return {board,bay};
+  return {board,bay,update:interior.update};
 }

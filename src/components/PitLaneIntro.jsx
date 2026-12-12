@@ -35,13 +35,27 @@ export default function PitLaneIntro({ isDark }) {
       setLoadProgress(18);
       setLoadStage('CHASSIS');
       try {
-        renderer = new T.WebGLRenderer({ canvas: canvas.current, antialias: true, powerPreference: 'high-performance' });
+        // No MSAA on the canvas: every frame goes through the composer's render
+        // targets, so canvas antialiasing only cost memory and fill rate.
+        renderer = new T.WebGLRenderer({ canvas: canvas.current, antialias: false, powerPreference: 'high-performance' });
       } catch {
         setUnavailable(true);
         return;
       }
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+      // Quality ladder: start from device hints, then step down (never up) if
+      // frames run slow, so weak GPUs settle on a level they can actually hold.
+      const TIERS = [
+        { ratio: Math.min(devicePixelRatio, 1.5), bloom: true },
+        { ratio: 1, bloom: true },
+        { ratio: .75, bloom: false },
+      ];
+      const weakDevice = navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4 || navigator.connection?.saveData;
+      let tier = weakDevice ? 1 : 0;
+      renderer.setPixelRatio(TIERS[tier].ratio);
       renderer.shadowMap.enabled = true;
+      // Nothing in the pit moves, so the shadow map is drawn once when the car
+      // is in place instead of on every frame.
+      renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.type = T.PCFShadowMap;
       renderer.toneMapping = T.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
@@ -70,6 +84,7 @@ export default function PitLaneIntro({ isDark }) {
         world.car.updateMatrixWorld(true);
         wheelPoints = ['Object_62','Object_56'].map(name => new T.Box3().setFromObject(world.model.getObjectByName(name),true).getCenter(new T.Vector3()));
         if(import.meta.env.DEV) window.__PIT_ANCHORS__=wheelPoints;
+        renderer.shadowMap.needsUpdate = true;
         setLoadProgress(96);
         setLoadStage('IGNITION');
       }).catch(error => {
@@ -133,7 +148,7 @@ export default function PitLaneIntro({ isDark }) {
 
       // HDR-threshold bloom; one render path, no duplicate direct render.
       composer = new EffectComposer(renderer);
-      composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+      composer.setPixelRatio(TIERS[tier].ratio);
       renderPass = new RenderPass(world.scene, camera);
       composer.addPass(renderPass);
 
@@ -143,10 +158,20 @@ export default function PitLaneIntro({ isDark }) {
         0.23,
         1.35
       );
+      bloomPass.enabled = TIERS[tier].bloom;
       composer.addPass(bloomPass);
 
       outputPass = new OutputPass();
       composer.addPass(outputPass);
+
+      const applyTier = () => {
+        const q = TIERS[tier];
+        renderer.setPixelRatio(q.ratio);
+        composer.setPixelRatio(q.ratio);
+        bloomPass.enabled = q.bloom;
+        fit();
+      };
+      const frameTimes = [];
 
       fit();
       addEventListener('resize', fit);
@@ -293,6 +318,15 @@ export default function PitLaneIntro({ isDark }) {
 
         if (wheelPoints.length) {
           composer.render();
+          // Median of 90 rendered frames; below ~40 fps, drop one quality step.
+          if (warmupFrames >= 2 && tier < TIERS.length - 1) {
+            frameTimes.push(dt);
+            if (frameTimes.length === 90) {
+              frameTimes.sort((a, b) => a - b);
+              if (frameTimes[45] > 1 / 40) { tier += 1; applyTier(); }
+              frameTimes.length = 0;
+            }
+          }
           if (warmupFrames < 2) {
             warmupFrames += 1;
             if (warmupFrames === 2) {
@@ -344,16 +378,14 @@ export default function PitLaneIntro({ isDark }) {
         <div ref={frameEl} className="pit-frame">
           <canvas ref={canvas} aria-hidden="true" />
           <div className="pit-shade" />
-          <img ref={photo} className="pit-photo" src={isDark ? '/banner_dark.jpg' : '/banner_light.jpg'} alt="" aria-hidden="true" />
+          <img ref={photo} className="pit-photo" src={isDark ? '/banner_dark.webp' : '/banner_light.webp'} alt="" aria-hidden="true" />
         </div>
         <div className="pit-top">
           <a href="#portfolio" onClick={e => { e.preventDefault(); skip(); }}>CARBON<span>SPLIT</span></a>
-          <span className="pit-live"><i /> AFTER HOURS / PIT 64</span>
-          <button onClick={skip}>Skip intro ↗</button>
+          <button onClick={skip}>Skip intro <span aria-hidden="true">↗</span></button>
         </div>
         <div className="pit-footer">
           <span>SCROLL TO EXPLORE <b>↓</b></span>
-          <span>01 — THE PIT LANE</span>
         </div>
         <div className="pit-progress"><div ref={meter} /></div>
         {showLoader && (

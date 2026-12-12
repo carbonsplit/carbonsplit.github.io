@@ -13,7 +13,7 @@ export default function HeroBanner({ isDark }) {
       >
         {/* Light mode image (daytime) */}
         <img
-          src="/banner_light.jpg"
+          src="/banner_light.webp"
           alt="Ford Mustang GT3 – Daytime"
           className={`
             absolute inset-0 w-full h-full object-cover object-center
@@ -27,7 +27,7 @@ export default function HeroBanner({ isDark }) {
 
         {/* Dark mode image (nighttime) */}
         <img
-          src="/banner_dark.jpg"
+          src="/banner_dark.webp"
           alt="Ford Mustang GT3 – Nighttime"
           className={`
             absolute inset-0 w-full h-full object-cover object-center
